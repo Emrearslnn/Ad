@@ -178,9 +178,10 @@ Private Function SayfaIsle(ws As Worksheet, wsH As Worksheet, mevcut As Object, 
     If IsEmpty(tarih) Then tarih = TarihCevir(ws.Name)
     tsNo = UCase$(Txt(UstBilgi(ws, a, "TANDISSIRASI")))
     If tsNo = "" Then tsNo = TsBul(ws.Name)
-    araba = UstBilgi(ws, a, "GIRENTANDISARABASINO")
-    If IsEmpty(araba) Then araba = UstBilgi(ws, a, "TANDISARABASINO")
-    tandisNo = UstBilgi(ws, a, "TANDISNO")
+    ' "Döküme Giren Tandiş Arabası No" / "Giren Tandiş Arabası No" vb.
+    araba = UstBilgi(ws, a, "TANDISARABASINO", True)
+    ' "Döküme Giren Tandiş No" / "Tandiş No"
+    tandisNo = UstBilgi(ws, a, "TANDISNO", True)
     If IsEmpty(tandisNo) And tsNo <> "" Then
         If siraTandis.exists(UCase$(tsNo)) Then tandisNo = siraTandis(UCase$(tsNo))
     End If
@@ -405,14 +406,15 @@ End Function
 '=====================================================================
 ' Dizide normalize edilmiş etiketi arar; satır no döner, kolonu c'ye yazar
 Private Function EtiketBul(a As Variant, ByVal etiket As String, ByRef c As Long, _
-                           ByVal onEk As Boolean) As Long
+                           ByVal onEk As Boolean, Optional ByVal sonEk As Boolean = False) As Long
     Dim r As Long, j As Long, s As String
     For r = 1 To UBound(a, 1)
         For j = 1 To UBound(a, 2)
             If Not IsError(a(r, j)) Then
                 If Not IsEmpty(a(r, j)) Then
                     s = Norm(a(r, j))
-                    If s = etiket Or (onEk And Left$(s, Len(etiket)) = etiket) Then
+                    If s = etiket Or (onEk And Left$(s, Len(etiket)) = etiket) _
+                       Or (sonEk And Right$(s, Len(etiket)) = etiket) Then
                         EtiketBul = r: c = j: Exit Function
                     End If
                 End If
@@ -442,9 +444,10 @@ Private Function KolonBul(a As Variant, ByVal hR As Long, ByVal etiket As String
 End Function
 
 ' Üst bilgi: etiketin hemen altındaki (birleştirilmiş) hücre, boşsa sağındaki
-Private Function UstBilgi(ws As Worksheet, a As Variant, ByVal etiket As String) As Variant
+Private Function UstBilgi(ws As Worksheet, a As Variant, ByVal etiket As String, _
+                          Optional ByVal sonEk As Boolean = False) As Variant
     Dim r As Long, c As Long, h As Range, v As Variant
-    r = EtiketBul(a, etiket, c, False)
+    r = EtiketBul(a, etiket, c, False, sonEk)
     If r = 0 Then Exit Function
     Set h = ws.Cells(r, c).MergeArea
     v = h.Cells(1, 1).Offset(h.Rows.Count, 0).MergeArea.Cells(1, 1).Value
