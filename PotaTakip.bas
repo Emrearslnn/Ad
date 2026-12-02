@@ -8,6 +8,11 @@ Attribute VB_Name = "PotaTakip"
 '                          var olan satýrlardaki BOÞ hücreleri doldurur.
 '  VeriYenileButonuEkle  : Pota takip sayfasýna "VERÝ YENÝLE" butonu koyar
 '                          (bir kez çalýþtýrmanýz yeterli).
+'  DokumRaporunaKapatmaListesiEkle :
+'                          "Pota Kapatma Nedeni" sayfasýndaki seçenekleri
+'                          döküm raporundaki POTA KAPATMA NEDENÝ sütununa
+'                          açýlýr liste olarak ekler (her ay yeni dosyada
+'                          bir kez çalýþtýrýn).
 '
 '  - Makro Pota Takip Raporu dosyasýna eklenir (.xlsm olarak kaydedin).
 '  - Döküm raporu (ör. "12-ARALIK 2026 SLAB.xlsx") açýksa oradan okur,
@@ -50,6 +55,13 @@ Private Const GERI_GUN As Long = 1
 ' Döküm raporu dosya adýnda aranacak kelime
 Private Const KAYNAK_ANAHTAR As String = "SLAB"
 Private Const YOL_ADI As String = "PotaTakip_DokumRaporuYolu"
+' Açýlýr liste seçeneklerinin okunduðu sayfa (Pota Takip dosyasýnda, A sütunu)
+Private Const LISTE_SAYFA As String = "Pota Kapatma Nedeni"
+' Döküm raporunda listenin saklanacaðý gizli sayfa ve ad
+Private Const LISTE_GIZLI_SAYFA As String = "Listeler"
+Private Const LISTE_ADI As String = "PotaKapatmaListesi"
+' True: listede olmayan deðer yazýlamaz / False: uyarý verir ama yazdýrýr
+Private Const LISTE_ZORUNLU As Boolean = True
 '=================================================
 
 Private mEklenen As Long
@@ -304,7 +316,7 @@ End Function
 '=====================================================================
 '  DÖKÜM RAPORU DOSYASINI BUL / AÇ
 '=====================================================================
-Private Function KaynakAc(ByRef acildi As Boolean) As Workbook
+Private Function KaynakAc(ByRef acildi As Boolean, Optional ByVal saltOkunur As Boolean = True) As Workbook
     Dim wb As Workbook, yol As String, klasor As String
     Dim f As String, aday As Workbook, secim As Variant
 
@@ -352,7 +364,7 @@ Private Function KaynakAc(ByRef acildi As Boolean) As Workbook
 
     YolYaz yol
     Application.ScreenUpdating = False
-    Set KaynakAc = Workbooks.Open(Filename:=yol, UpdateLinks:=0, ReadOnly:=True, AddToMru:=False)
+    Set KaynakAc = Workbooks.Open(Filename:=yol, UpdateLinks:=0, ReadOnly:=saltOkunur, AddToMru:=False)
     acildi = True
     ThisWorkbook.Activate
 End Function
@@ -532,4 +544,105 @@ Public Sub VeriYenileButonuEkle()
     b.Caption = "VER" & ChrW(304) & " YEN" & ChrW(304) & "LE"
     b.OnAction = "PotaTakipVeriYenile"
     b.Placement = xlFreeFloating
+End Sub
+
+'=====================================================================
+'  DÖKÜM RAPORUNA "POTA KAPATMA NEDENÝ" AÇILIR LÝSTESÝ
+'=====================================================================
+Public Sub DokumRaporunaKapatmaListesiEkle()
+    Dim wsL As Worksheet, wbK As Workbook, ws As Worksheet, wsG As Worksheet
+    Dim ac As Boolean, liste As Object, r As Long, son As Long, s As String
+    Dim a As Variant, hR As Long, c As Long, cN As Long, ilk As Long, sonR As Long
+    Dim sayfaSay As Long, k As Variant, i As Long
+
+    ' --- seçenekleri oku (tekrarlarý at) ---
+    On Error Resume Next
+    Set wsL = ThisWorkbook.Worksheets(LISTE_SAYFA)
+    On Error GoTo 0
+    If wsL Is Nothing Then
+        MsgBox "'" & LISTE_SAYFA & "' sayfas" & ChrW(305) & " bulunamad" & ChrW(305) & ".", vbExclamation
+        Exit Sub
+    End If
+    Set liste = CreateObject("Scripting.Dictionary")
+    liste.CompareMode = vbTextCompare
+    son = wsL.Cells(wsL.Rows.Count, 1).End(xlUp).Row
+    For r = 2 To son
+        s = Txt(wsL.Cells(r, 1).Value)
+        If s <> "" And Not liste.exists(s) Then liste(s) = True
+    Next r
+    If liste.Count = 0 Then MsgBox "Liste bo" & ChrW(351) & ".", vbExclamation: Exit Sub
+
+    On Error GoTo Hata
+    Set wbK = KaynakAc(ac, False)
+    If wbK Is Nothing Then Exit Sub
+    If wbK.ReadOnly Then
+        MsgBox "D" & ChrW(246) & "k" & ChrW(252) & "m raporu salt okunur a" & ChrW(231) & ChrW(305) & "k (ba" & ChrW(351) & "ka biri kullan" & ChrW(305) & "yor olabilir)." & vbCrLf & _
+               "Dosyay" & ChrW(305) & " d" & ChrW(252) & "zenleme modunda a" & ChrW(231) & ChrW(305) & "p tekrar deneyin.", vbExclamation
+        If ac Then wbK.Close False
+        Exit Sub
+    End If
+    Application.ScreenUpdating = False
+
+    ' --- gizli liste sayfasý + ad ---
+    On Error Resume Next
+    Set wsG = wbK.Worksheets(LISTE_GIZLI_SAYFA)
+    On Error GoTo Hata
+    If wsG Is Nothing Then
+        Set wsG = wbK.Worksheets.Add(After:=wbK.Worksheets(wbK.Worksheets.Count))
+        wsG.Name = LISTE_GIZLI_SAYFA
+    End If
+    wsG.Columns(1).ClearContents
+    i = 0
+    For Each k In liste.keys
+        i = i + 1
+        wsG.Cells(i, 1).Value = k
+    Next k
+    On Error Resume Next
+    wbK.Names(LISTE_ADI).Delete
+    On Error GoTo Hata
+    wbK.Names.Add Name:=LISTE_ADI, RefersTo:="='" & wsG.Name & "'!$A$1:$A$" & i
+    wsG.Visible = xlSheetVeryHidden
+
+    ' --- her tandiþ sayfasýnda sütuna liste uygula ---
+    For Each ws In wbK.Worksheets
+        If ws.Name <> wsG.Name Then
+            a = ws.Range("A1").Resize(40, 200).Value
+            hR = EtiketBul(a, "DOKUMNO", c, False)
+            If hR > 0 Then
+                cN = KolonBul(a, hR, "POTAKAPATMANEDENI", True)
+                If cN > 0 Then
+                    ' ilk veri satýrý: Döküm No'da rakam olan ilk satýr
+                    ilk = 0
+                    For r = hR + 1 To hR + 10
+                        If Txt(ws.Cells(r, c).Value) Like "*#*" Then ilk = r: Exit For
+                    Next r
+                    If ilk = 0 Then ilk = hR + 2
+                    sonR = ws.Cells(ws.Rows.Count, c).End(xlUp).Row
+                    If sonR < ilk + 29 Then sonR = ilk + 29
+                    With ws.Range(ws.Cells(ilk, cN), ws.Cells(sonR, cN)).Validation
+                        .Delete
+                        .Add Type:=xlValidateList, _
+                             AlertStyle:=IIf(LISTE_ZORUNLU, xlValidAlertStop, xlValidAlertWarning), _
+                             Operator:=xlBetween, Formula1:="=" & LISTE_ADI
+                        .IgnoreBlank = True
+                        .InCellDropdown = True
+                        .ShowError = True
+                        .ErrorTitle = "Pota Kapatma Nedeni"
+                        .ErrorMessage = "L" & ChrW(252) & "tfen listeden se" & ChrW(231) & "in."
+                    End With
+                    sayfaSay = sayfaSay + 1
+                End If
+            End If
+        End If
+    Next ws
+
+    wbK.Save
+    If ac Then wbK.Close False
+    Application.ScreenUpdating = True
+    MsgBox "A" & ChrW(231) & ChrW(305) & "l" & ChrW(305) & "r liste " & sayfaSay & " sayfaya eklendi (" & i & " se" & ChrW(231) & "enek).", _
+           vbInformation, "Pota Takip"
+    Exit Sub
+Hata:
+    Application.ScreenUpdating = True
+    MsgBox "Hata: " & Err.Description, vbCritical, "Pota Takip"
 End Sub
